@@ -1,0 +1,258 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Task Clubber V10</title>
+<style>
+:root{
+ --bg:#f4f6f8;
+ --card:#ffffff;
+ --accent:#2c6bed;
+ --text:#1f2933;
+ --muted:#6b7c93;
+ --border:#e1e6eb;
+ --shadow:0 6px 18px rgba(0,0,0,.06);
+ font-family: system-ui, -apple-system, Segoe UI, Roboto;
+}
+body{margin:0;background:var(--bg);color:var(--text)}
+header{background:var(--card);padding:18px 28px;box-shadow:var(--shadow);font-weight:600}
+.container{max-width:1100px;margin:auto;padding:20px}
+.card{background:var(--card);border-radius:12px;box-shadow:var(--shadow);padding:18px;margin-bottom:18px}
+input,select,button{
+ padding:10px;border-radius:8px;border:1px solid var(--border);font-size:14px;margin-right:6px
+}
+button{background:var(--accent);color:white;border:none;cursor:pointer}
+.task{border:1px solid var(--border);border-radius:10px;padding:12px;margin-top:8px;display:flex;justify-content:space-between;align-items:center}
+.done{opacity:.5;text-decoration:line-through}
+.calendar-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.calendar-grid div{text-align:center;padding:8px;border-radius:6px;cursor:pointer}
+.calendar-grid div:hover{background:#dde7ff}
+.selected{background:var(--accent);color:white}
+.today{border:1px solid var(--accent)}
+.header{font-weight:600;color:var(--muted)}
+</style>
+</head>
+
+<body>
+
+<header>
+ Task Clubber
+ <span id="stats" style="float:right"></span>
+</header>
+
+<div class="container">
+
+<div class="card">
+<input id="task" placeholder="Task"/>
+<input id="loc" placeholder="Location"/>
+<input id="type" placeholder="Type"/>
+
+<select id="repeat">
+<option value="none">No Repeat</option>
+<option value="daily">Daily</option>
+<option value="weekday">Specific Weekday</option>
+<option value="monthday">Day of Month</option>
+<option value="future">Specific Future Date</option>
+<option value="yearsame">Next Year Same Day</option>
+</select>
+
+<select id="weekday">
+<option value="1">Mon</option><option value="2">Tue</option>
+<option value="3">Wed</option><option value="4">Thu</option>
+<option value="5">Fri</option><option value="6">Sat</option>
+<option value="0">Sun</option>
+</select>
+
+<input id="monthday" type="number" placeholder="1-31" style="width:70px"/>
+<input id="futuredate" type="date"/>
+
+<button onclick="add()">Add</button>
+<button onclick="applyEdit()">Apply Edit</button>
+</div>
+
+<div class="card">
+<input type="date" id="viewDate"/>
+<select id="groupMode">
+<option value="none">No Group</option>
+<option value="location">Group by Location</option>
+<option value="type">Group by Type</option>
+</select>
+</div>
+
+<div id="tasks" class="card"></div>
+
+<div class="card">
+<div id="monthLabel"></div>
+<div class="calendar-grid" id="calHeader"></div>
+<div class="calendar-grid" id="cal"></div>
+</div>
+
+</div>
+
+<script>
+let tasks=JSON.parse(localStorage.getItem("tasks")||"[]")
+const save=()=>localStorage.setItem("tasks",JSON.stringify(tasks))
+
+function fmtLocal(d){
+ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")
+}
+viewDate.value=fmtLocal(new Date())
+
+let editId=null
+
+function addOccurrence(base,date){tasks.push({...base,id:Date.now()+Math.random(),date})}
+
+function generate(base){
+ let r=repeat.value
+ let start=new Date(base.date)
+ let end=new Date(start); end.setFullYear(end.getFullYear()+1)
+
+ if(r==="none") addOccurrence(base,base.date)
+ if(r==="daily"){
+  for(let d=new Date(start); d<=end; d.setDate(d.getDate()+1))
+   addOccurrence(base,fmtLocal(d))
+ }
+ if(r==="weekday"){
+  let w=parseInt(weekday.value)
+  for(let d=new Date(start); d<=end; d.setDate(d.getDate()+1))
+   if(d.getDay()===w) addOccurrence(base,fmtLocal(d))
+ }
+ if(r==="monthday"){
+  let md=parseInt(monthday.value)
+  for(let d=new Date(start); d<=end; d.setMonth(d.getMonth()+1)){
+   let tmp=new Date(d); tmp.setDate(md)
+   addOccurrence(base,fmtLocal(tmp))
+  }
+ }
+ if(r==="future"){
+  if(futuredate.value) addOccurrence(base,futuredate.value)
+ }
+ if(r==="yearsame"){
+  let d=new Date(start); d.setFullYear(d.getFullYear()+1)
+  addOccurrence(base,fmtLocal(d))
+ }
+}
+
+function carryForward(){
+ let today=viewDate.value
+ let y=new Date(today); y.setDate(y.getDate()-1)
+ let ystr=fmtLocal(y)
+ tasks.filter(t=>!t.done && t.date===ystr).forEach(old=>{
+  if(!tasks.some(t=>t.text===old.text && t.date===today))
+   tasks.push({...old,id:Date.now()+Math.random(),date:today})
+ })
+}
+
+function add(){
+ generate({text:task.value,loc:loc.value,type:type.value,date:viewDate.value,done:false})
+ save(); render()
+}
+
+function completeSelect(id,sel){
+ let t=tasks.find(x=>x.id==id)
+ t.done=true
+ let choice=sel.value
+ if(choice){
+  let d=new Date(t.date)
+  if(choice==="tomorrow"){d.setDate(d.getDate()+1)}
+  if(choice==="weekday"){let w=parseInt(prompt("Weekday 0-6")); do{d.setDate(d.getDate()+1)}while(d.getDay()!=w)}
+  if(choice==="nextmonth"){d.setMonth(d.getMonth()+1)}
+  if(choice==="custom"){let nd=prompt("YYYY-MM-DD"); if(nd){tasks.push({...t,id:Date.now(),date:nd,done:false}); save(); render(); return}}
+  tasks.push({...t,id:Date.now(),date:fmtLocal(d),done:false})
+ }
+ save(); render()
+}
+
+function editTask(id){
+ editId=id
+ let t=tasks.find(x=>x.id==id)
+ task.value=t.text; loc.value=t.loc; type.value=t.type
+}
+
+function applyEdit(){
+ if(!editId) return
+ let t=tasks.find(x=>x.id==editId)
+ t.text=task.value; t.loc=loc.value; t.type=type.value
+ editId=null; save(); render()
+}
+
+function del(id){tasks=tasks.filter(t=>t.id!=id); save(); render()}
+
+function refreshStats(){
+ let todays=tasks.filter(t=>t.date===viewDate.value)
+ let done=todays.filter(t=>t.done).length
+ stats.innerText=`${done}/${todays.length} completed (${todays.length?Math.round(done/todays.length*100):0}%)`
+}
+
+function render(){
+ carryForward()
+ tasksDiv.innerHTML=""
+ let todays=tasks.filter(t=>t.date===viewDate.value)
+ let mode=groupMode.value
+ let grouped={"All":todays}
+ if(mode==="location"){
+  grouped={}; todays.forEach(t=>{(grouped[t.loc||"Unspecified"]=grouped[t.loc||"Unspecified"]||[]).push(t)})
+ }
+ if(mode==="type"){
+  grouped={}; todays.forEach(t=>{(grouped[t.type||"Unspecified"]=grouped[t.type||"Unspecified"]||[]).push(t)})
+ }
+
+ Object.entries(grouped).forEach(([g,list])=>{
+  let sec=document.createElement("div")
+  if(mode!=="none"){sec.innerHTML="<b>"+g+"</b>"}
+  list.forEach(t=>{
+   let el=document.createElement("div")
+   el.className="task"+(t.done?" done":"")
+   el.innerHTML=`
+     ${!t.done?`<select onchange="completeSelect('${t.id}',this)">
+      <option value="">✔</option>
+      <option value="tomorrow">Tomorrow</option>
+      <option value="weekday">Weekday next week</option>
+      <option value="nextmonth">Date next month</option>
+      <option value="custom">Custom</option>
+      <option value="none">No repeat</option>
+     </select>`:"✔"}
+     ${t.text} — ${t.loc} — ${t.type}
+     <span>
+     <button onclick="editTask('${t.id}')">Edit</button>
+     <button onclick="del('${t.id}')">Delete</button>
+     </span>`
+   sec.appendChild(el)
+  })
+  tasksDiv.appendChild(sec)
+ })
+
+ refreshStats()
+ buildCalendar()
+}
+
+function buildCalendar(){
+ cal.innerHTML=""; calHeader.innerHTML=""
+ "SMTWTFS".split("").forEach(c=>{
+  let h=document.createElement("div"); h.className="header"; h.textContent=c; calHeader.appendChild(h)
+ })
+ let d=new Date(viewDate.value)
+ let y=d.getFullYear(), m=d.getMonth()
+ let first=new Date(y,m,1).getDay()
+ let days=new Date(y,m+1,0).getDate()
+ monthLabel.innerText=d.toLocaleString('default',{month:'long',year:'numeric'})
+ for(let i=0;i<first;i++) cal.appendChild(document.createElement("div"))
+ for(let day=1;day<=days;day++){
+  let el=document.createElement("div")
+  let ds=fmtLocal(new Date(y,m,day))
+  el.textContent=day
+  if(ds===viewDate.value) el.classList.add("selected")
+  if(ds===fmtLocal(new Date())) el.classList.add("today")
+  el.onclick=()=>{viewDate.value=ds; render()}
+  cal.appendChild(el)
+ }
+}
+
+viewDate.onchange=render
+groupMode.onchange=render
+render()
+</script>
+</body>
+</html>
